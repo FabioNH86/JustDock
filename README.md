@@ -6,7 +6,7 @@ predicts binding pockets on the protein, docks the ligand into the selected
 pockets with AutoDock Vina, and shows the resulting poses and scores in a 3D
 viewer in the browser.
 
-For installation on a new machine, see [`INSTALL.md`](../INSTALL.md).
+For installation on a new machine, see [`INSTALL.md`](INSTALL.md).
 
 ## Contents
 
