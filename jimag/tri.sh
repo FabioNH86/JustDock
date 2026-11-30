@@ -36,22 +36,33 @@ fuser -k 8000/tcp 2>/dev/null #using systemd's redis at 6379 instead
 CMD_ENV="export HOMEDIR='$HOMEDIR' PROJECTROOT='$PROJECTROOT' SCRIPTDIR='$SCRIPTDIR'"
 CMD_DJANGO="cd '$PROJECT_ROOT' && source '$VENV_ACTIVATE' && $CMD_ENV && python manage.py runserver"
 #CMD_REDIS="redis-server --port 6380" #we will be using systemd's redis for now
+# settings.py (RQ_QUEUES) usa el puerto 6380. Si ningún Redis escucha ahí
+# (p. ej. solo corre el de systemd en 6379), se arranca uno propio en 6380.
+REDIS_PORT=6380
+if command -v redis-cli >/dev/null && redis-cli -p "$REDIS_PORT" ping >/dev/null 2>&1; then
+  START_REDIS=0
+else
+  START_REDIS=1
+fi
+CMD_REDIS="redis-server --port $REDIS_PORT --save '' --appendonly no"
 CMD_WORKER="cd '$PROJECT_ROOT' && source '$VENV_ACTIVATE' && $CMD_ENV && python manage.py rqworker"
 
 # --- EJECUCIÓN (Worker arriba, Django y Redis abajo) ---
 tmux new-session -d -s "$SESSION" -n "Server"
 
-# 1. Worker en el panel superior
-tmux send-keys -t "$SESSION" "$CMD_WORKER" C-m
+# 1. Worker en el panel superior (espera a que Redis responda en 6380)
+CMD_WAIT_REDIS="for i in \$(seq 20); do redis-cli -p $REDIS_PORT ping >/dev/null 2>&1 && break; sleep 0.5; done"
+tmux send-keys -t "$SESSION" "$CMD_WAIT_REDIS; $CMD_WORKER" C-m
 
 # 2. Panel inferior: Django a la izquierda
 tmux split-window -v -t "$SESSION"
 tmux send-keys -t "$SESSION" "$CMD_DJANGO" C-m
 
-# 3. Redis a la derecha
-# (dropping in favor of systemd's redis)
-#tmux split-window -h -t "$SESSION"
-#tmux send-keys -t "$SESSION" "$CMD_REDIS" C-m
+# 3. Redis a la derecha, solo si no hay ya uno escuchando en 6380
+if [ "$START_REDIS" = 1 ]; then
+  tmux split-window -h -t "$SESSION"
+  tmux send-keys -t "$SESSION" "$CMD_REDIS" C-m
+fi
 
 tmux select-pane -t "$SESSION:0.0"
 tmux resize-pane -t "$SESSION:0.0" -D 5

@@ -20,7 +20,8 @@ from django.conf import settings
 from django.conf.urls.static import static
 from core.views import home, about
 from jobs.views import jobs, rundocking, check_progress, \
-    process_protein, process_ligand, load_pockets, retrieve_pockets, dummy
+    process_protein, process_ligand, load_pockets, retrieve_pockets, dummy, \
+    fetch_pdb, fetch_pubchem
 from users.views import register, log_in, log_out
 from dashboard.views import results, delete_job, download_output
 
@@ -32,6 +33,8 @@ urlpatterns = [
     path('register/', register, name='register'),
     path('jobs/', jobs, name='jobs'),
     path('process_protein/', process_protein, name='process_protein'),
+    path('fetch_pdb/', fetch_pdb, name='fetch_pdb'),
+    path('fetch_pubchem/', fetch_pubchem, name='fetch_pubchem'),
     path('load_pockets/', load_pockets, name='load_pockets'),
     path('retrieve_pockets/<str:job_id>/', retrieve_pockets, name='retrieve_pockets'),
     path('process_ligand/', process_ligand, name='process_ligand'),

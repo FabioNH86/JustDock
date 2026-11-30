@@ -66,7 +66,23 @@
             </div>
 
             <div id="fetchpdb" class="content-section">
-                <div class="alert"><i class="fas fa-clock"></i><span>Fetching structures directly from the PDB is coming soon. For now, please upload a file.</span></div>
+                <form id="fetchPdbForm" onsubmit="fetchFromPdb(event)">
+                    <div class="field">
+                        <label for="pdbIdInput">PDB ID</label>
+                        <input type="text" id="pdbIdInput" name="pdb_id" placeholder="e.g. 1HSG"
+                               maxlength="4" autocomplete="off" spellcheck="false" required>
+                        <p class="field-hint">The structure is downloaded from the RCSB Protein Data Bank in PDB format.</p>
+                    </div>
+                    <button type="submit" class="btn btn-primary" id="fetchPdbBtn">
+                        <i class="fas fa-cloud-download-alt"></i> Fetch and prepare protein
+                    </button>
+                </form>
+                <div id="fetchingPdb" class="processing" style="display: none;">
+                    <div class="mol-spinner"><span></span><span></span><span></span></div>
+                    <div>Downloading structure…<small>Fetching it from the RCSB PDB</small></div>
+                </div>
+                <div id="fetchPdbMessage" class="status-msg"></div>
+                <script src="{% static 'jobs/fetch_pdb.js' %}?v=1"></script>
             </div>
         </section>
 
@@ -109,7 +125,23 @@
             </div>
 
             <div id="fetchpubchem" class="content-section">
-                <div class="alert"><i class="fas fa-clock"></i><span>Fetching compounds from PubChem is coming soon. For now, please upload a file.</span></div>
+                <form id="fetchPubchemForm" onsubmit="fetchFromPubchem(event)">
+                    <div class="field">
+                        <label for="pubchemQueryInput">PubChem CID or compound name</label>
+                        <input type="text" id="pubchemQueryInput" name="query" placeholder="e.g. 2244 or aspirin"
+                               maxlength="200" autocomplete="off" spellcheck="false" required>
+                        <p class="field-hint">The compound is downloaded from PubChem as SDF (3D conformer when available).</p>
+                    </div>
+                    <button type="submit" class="btn btn-primary" id="fetchPubchemBtn">
+                        <i class="fas fa-cloud-download-alt"></i> Fetch and prepare ligand
+                    </button>
+                </form>
+                <div id="fetchingPubchem" class="processing" style="display: none;">
+                    <div class="mol-spinner"><span></span><span></span><span></span></div>
+                    <div>Downloading compound…<small>Fetching it from PubChem</small></div>
+                </div>
+                <div id="fetchPubchemMessage" class="status-msg"></div>
+                <script src="{% static 'jobs/fetch_pubchem.js' %}?v=1"></script>
             </div>
         </section>
     </div>

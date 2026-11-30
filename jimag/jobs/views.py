@@ -7,8 +7,12 @@ from .tasks import run_docking_script, analyze_protein, analyze_ligand, process_
 from django.urls import reverse
 from rq.exceptions import NoSuchJobError
 import os
+import re
 import json
 import subprocess
+import urllib.request
+import urllib.error
+import urllib.parse
 
 from .forms import ProteinForm, LigandForm, DockingForm
 
@@ -29,6 +33,142 @@ def process_protein(request):
                  'protein_file': protein_file.read().decode()})
         else:
             return render(request, 'jobs.html')  # process the job
+
+
+PDB_ID_RE = re.compile(r'^[0-9][A-Za-z0-9]{3}$')
+RCSB_DOWNLOAD_URL = 'https://files.rcsb.org/download/{}.pdb'
+
+
+def fetch_pdb(request):
+    """Download a structure from the RCSB PDB and return it as text.
+
+    The browser puts the returned text into the protein file input, so the
+    rest of the job flow works the same as for an uploaded file.
+    """
+    if not request.user.is_authenticated:
+        return JsonResponse({'status': 'error',
+                             'message': 'Please log in first.'}, status=401)
+
+    pdb_id = request.GET.get('pdb_id', '').strip().upper()
+    if not PDB_ID_RE.match(pdb_id):
+        return JsonResponse(
+            {'status': 'error',
+             'message': 'A PDB ID has 4 characters and starts with a digit, e.g. 1HSG.'},
+            status=400)
+
+    url = RCSB_DOWNLOAD_URL.format(pdb_id)
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': 'JustDock'})
+        with urllib.request.urlopen(req, timeout=30) as response:
+            content = response.read().decode('utf-8', errors='replace')
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            message = (f'{pdb_id} was not found as a PDB-format file. It may not exist, '
+                       'or it may be a large structure only available as mmCIF.')
+            return JsonResponse({'status': 'error', 'message': message}, status=404)
+        return JsonResponse({'status': 'error',
+                             'message': f'The PDB server returned an error ({e.code}).'},
+                            status=502)
+    except (urllib.error.URLError, TimeoutError) as e:
+        print(f"fetch_pdb: could not reach RCSB: {e}", flush=True)
+        return JsonResponse({'status': 'error',
+                             'message': 'Could not reach the PDB server. Please try again later.'},
+                            status=502)
+
+    if 'ATOM' not in content and 'HETATM' not in content:
+        return JsonResponse({'status': 'error',
+                             'message': f'The file downloaded for {pdb_id} has no atoms.'},
+                            status=502)
+
+    return JsonResponse({'status': 'success',
+                         'pdb_id': pdb_id,
+                         'filename': f'{pdb_id}.pdb',
+                         'content': content})
+
+
+PUBCHEM_REST_URL = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound'
+PUBCHEM_NAME_MAX_LENGTH = 200
+
+
+def _pubchem_get(path):
+    """GET a PubChem PUG REST path and return the body as text."""
+    req = urllib.request.Request(f'{PUBCHEM_REST_URL}/{path}',
+                                 headers={'User-Agent': 'JustDock'})
+    with urllib.request.urlopen(req, timeout=30) as response:
+        return response.read().decode('utf-8', errors='replace')
+
+
+def fetch_pubchem(request):
+    """Download a compound from PubChem as SDF, by CID or by name.
+
+    The 3D conformer is used when PubChem has one, otherwise the 2D record
+    (ligand.sh generates 3D coordinates with Open Babel either way).
+    """
+    if not request.user.is_authenticated:
+        return JsonResponse({'status': 'error',
+                             'message': 'Please log in first.'}, status=401)
+
+    query = request.GET.get('query', '').strip()
+    if not query or len(query) > PUBCHEM_NAME_MAX_LENGTH:
+        return JsonResponse({'status': 'error',
+                             'message': 'Enter a PubChem CID (e.g. 2244) or a compound name (e.g. aspirin).'},
+                            status=400)
+
+    try:
+        if query.isdigit():
+            cid = query
+        else:
+            # Resolve the name to a CID (the first match is the best one)
+            name = urllib.parse.quote(query, safe='')
+            try:
+                data = json.loads(_pubchem_get(f'name/{name}/cids/JSON'))
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    return JsonResponse({'status': 'error',
+                                         'message': f'No PubChem compound matches "{query}".'},
+                                        status=404)
+                raise
+            cids = data.get('IdentifierList', {}).get('CID', [])
+            if not cids:
+                return JsonResponse({'status': 'error',
+                                     'message': f'No PubChem compound matches "{query}".'},
+                                    status=404)
+            cid = str(cids[0])
+
+        try:
+            content = _pubchem_get(f'cid/{cid}/SDF?record_type=3d')
+        except urllib.error.HTTPError as e:
+            # 404: no 3D conformer; 400: invalid CID (reported by the 2D request)
+            if e.code not in (400, 404):
+                raise
+            try:
+                content = _pubchem_get(f'cid/{cid}/SDF')
+            except urllib.error.HTTPError as e2:
+                if e2.code in (400, 404):
+                    return JsonResponse({'status': 'error',
+                                         'message': f'PubChem has no compound with CID {cid}.'},
+                                        status=404)
+                raise
+    except urllib.error.HTTPError as e:
+        return JsonResponse({'status': 'error',
+                             'message': f'The PubChem server returned an error ({e.code}).'},
+                            status=502)
+    except (urllib.error.URLError, TimeoutError, ValueError) as e:
+        print(f"fetch_pubchem: request failed: {e}", flush=True)
+        return JsonResponse({'status': 'error',
+                             'message': 'Could not reach PubChem. Please try again later.'},
+                            status=502)
+
+    if 'M  END' not in content:
+        return JsonResponse({'status': 'error',
+                             'message': f'The file downloaded for CID {cid} is not a valid SDF.'},
+                            status=502)
+
+    return JsonResponse({'status': 'success',
+                         'cid': cid,
+                         'name': query if not query.isdigit() else f'CID_{cid}',
+                         'filename': f'CID_{cid}.sdf',
+                         'content': content})
 
 
 def process_ligand(request):
