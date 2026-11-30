@@ -154,8 +154,8 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 RQ_QUEUES = {
     'default': {
         'HOST': 'localhost',
-        'PORT': '6379',
+        'PORT': '6380',
         'DB': 0,
-        'DEFAULT_TIMEOUT': 3600, #TODO: was previously 1200. why?
+        'DEFAULT_TIMEOUT': 3600, # Expanded for heavy-duty tasks
     },
 }
